@@ -66,6 +66,11 @@
     <MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Configuration files as embedded resources -->
+  <ItemGroup>
+    <EmbeddedResource Include="appsettings.json" />
+  </ItemGroup>
+
   <!-- Exclude API project from MAUI build -->
   <ItemGroup>
     <Compile Remove="JindalGuestHouseAPI\**" />

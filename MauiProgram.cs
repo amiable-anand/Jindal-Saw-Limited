@@ -1,10 +1,13 @@
 using CommunityToolkit.Maui;
 using Jindal;
 using Jindal.Services;
+using Jindal.Services.Interfaces;
 using Jindal.Views;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using System.Reflection;
+using Polly;
+using Polly.Extensions.Http;
 
 public static class MauiProgram
 {
@@ -33,8 +36,8 @@ public static class MauiProgram
             builder.Configuration.AddConfiguration(config);
         }
 
-        // Register core services with proper lifetime management
-        RegisterServices(builder.Services, builder.Configuration);
+        // Register offline-first services with proper lifetime management
+        RegisterOfflineFirstServices(builder.Services, builder.Configuration);
         
         // Configure logging with enhanced settings
         ConfigureLogging(builder.Logging);
@@ -45,6 +48,50 @@ public static class MauiProgram
         InitializePlatformSpecific();
         
         return app;
+    }
+
+    private static void RegisterOfflineFirstServices(IServiceCollection services, IConfiguration configuration)
+    {
+        // Core Services
+        services.AddSingleton<ValidationHelper>();
+        services.AddSingleton<ErrorHandlingService>();
+
+        // Connectivity Service - must be registered first for dependency chain
+        services.AddSingleton<ConnectivityService>();
+
+        // Data Stores - Local SQLite Store (offline-first)
+        services.AddSingleton<Jindal.Services.Interfaces.ILocalDataStore, LocalSqliteDataStore>();
+
+        // HTTP Client for API with Polly retry policies
+        services.AddHttpClient<ApiDataStore>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.DefaultRequestHeaders.Add("User-Agent", "JindalGuestManagement/2.0.0");
+        })
+        .AddPolicyHandler(Polly.Extensions.Http.HttpPolicyExtensions
+            .HandleTransientHttpError()
+            .WaitAndRetryAsync(
+                retryCount: 3,
+                sleepDurationProvider: retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
+                onRetry: (outcome, timespan, retryCount, context) =>
+                {
+                    System.Diagnostics.Debug.WriteLine($"HTTP Retry {retryCount} after {timespan}ms");
+                }));
+
+        // API Data Store (online)
+        services.AddSingleton<Jindal.Services.Interfaces.IApiDataStore, ApiDataStore>();
+
+        // Hybrid Data Service - main data interface for the app
+        services.AddSingleton<HybridDataService>();
+
+        // Background Sync Manager
+        services.AddSingleton<Jindal.Services.Interfaces.ISyncManager, BackgroundSyncManager>();
+
+        // Legacy DatabaseService for backward compatibility (initialize but don't inject)
+        DatabaseService.InitializeServices(configuration);
+
+        // Register all Views for dependency injection
+        RegisterViews(services);
     }
 
     private static void RegisterServices(IServiceCollection services, IConfiguration configuration)

@@ -1,0 +1,106 @@
+version: '3.8'
+
+services:
+  # SQL Server for development and testing
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: jindal-sqlserver
+    environment:
+      - ACCEPT_EULA=Y
+      - SA_PASSWORD=JindalDev2024!
+      - MSSQL_PID=Developer
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+      - ./SqlScripts:/docker-entrypoint-initdb.d
+    networks:
+      - jindal-network
+    restart: unless-stopped
+    healthcheck:
+      test: /opt/mssql-tools/bin/sqlcmd -S localhost -U SA -P JindalDev2024! -Q "SELECT 1"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
+  # Jindal Guest House API
+  api:
+    build:
+      context: ./JindalGuestHouseAPI
+      dockerfile: Dockerfile
+    container_name: jindal-api
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=JindalGuestHouseDB;User Id=sa;Password=JindalDev2024!;TrustServerCertificate=true;MultipleActiveResultSets=true;
+      - JWT__SecretKey=JindalGuestHouse2025SecretKey!@#$$%^&*()_+1234567890ABCDEFGHIJKLMNOPQRSTUVWXYZ
+      - ASPNETCORE_URLS=http://+:80
+    ports:
+      - "5177:80"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - jindal-network
+    restart: unless-stopped
+    healthcheck:
+      test: curl --fail http://localhost/health || exit 1
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  # Optional: SQL Server Management Studio Web (Adminer alternative)
+  adminer:
+    image: adminer:4.8.1
+    container_name: jindal-adminer
+    environment:
+      - ADMINER_DEFAULT_SERVER=sqlserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      - sqlserver
+    networks:
+      - jindal-network
+    restart: unless-stopped
+
+networks:
+  jindal-network:
+    driver: bridge
+    name: jindal-network
+
+volumes:
+  sqlserver_data:
+    name: jindal-sqlserver-data
+
+---
+# Development Configuration
+# 
+# To start the development environment:
+# 1. docker-compose up -d sqlserver
+# 2. Wait for SQL Server to be ready (check logs: docker-compose logs sqlserver)
+# 3. docker-compose up -d api
+# 4. Access API at: http://localhost:5177
+# 5. Access Adminer at: http://localhost:8080 (optional)
+#
+# SQL Server Connection Details:
+# - Server: localhost,1433
+# - Username: sa
+# - Password: JindalDev2024!
+# - Database: JindalGuestHouseDB (created automatically)
+#
+# To test offline scenarios:
+# 1. docker-compose stop api (simulate API unavailability)
+# 2. Run MAUI app - should work offline with SQLite
+# 3. docker-compose start api (restore API)
+# 4. Check sync operations in app
+#
+# To cleanup:
+# docker-compose down -v (removes containers and volumes)
+#
+# Production Notes:
+# - Change default passwords
+# - Use proper secrets management
+# - Configure proper networking and security
+# - Use production-grade SQL Server configuration
+# - Enable SSL/TLS for API communication
